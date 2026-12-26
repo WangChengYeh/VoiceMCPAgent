@@ -26,3 +26,13 @@ on a URL callback alone. The official OSS flow requires the same registered
 loopback URI during authorization and exchange; native iOS feasibility needs
 a real-device test. Never substitute a private consumer endpoint or a CLI's
 borrowed client ID.
+
+## Cloud Session architecture
+
+The preferred architecture now uses an existing provider-hosted session, not
+a local Agent model adapter. CloudSession is an in-memory reference mailbox;
+after a role-authenticated HTTPS MCP relay exists, map the phone's final
+transcript to voice_submit, poll for the correlated reply and acknowledge it.
+Do not route to Agent::turn automatically. No separately billed API or BYOK
+mode is allowed. Real provider continuation, network relay, iOS UI and
+device testing remain pending. See the Chinese README for capability limits.

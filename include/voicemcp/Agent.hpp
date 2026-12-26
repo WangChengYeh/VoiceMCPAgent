@@ -21,8 +21,9 @@ struct Message {
     std::string text;
     std::vector<ToolCall> calls;
     std::vector<ToolResult> results;
+    std::string providerItemsJson{};
 };
-struct Reply { std::string text; std::vector<ToolCall> calls; };
+struct Reply { std::string text; std::vector<ToolCall> calls; std::string providerItemsJson{}; };
 
 // Implementations must only use explicitly authorized subscription credentials.
 class Model {

@@ -27,7 +27,7 @@ std::string Agent::turn(const std::string& transcript) {
     constexpr unsigned maxRounds = 8;
     for (unsigned i=0;i<maxRounds;++i) {
         auto reply = model_.respond(history_, available);
-        history_.push_back({Message::Role::assistant, reply.text, reply.calls, {}});
+        history_.push_back({Message::Role::assistant, reply.text, reply.calls, {}, reply.providerItemsJson});
         if (reply.calls.empty()) return reply.text;
         Message results{Message::Role::tool, "", {}, {}};
         for (const auto& call : reply.calls) {
