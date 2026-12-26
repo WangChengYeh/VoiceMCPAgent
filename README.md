@@ -1,153 +1,139 @@
 # VoiceMCPAgent
 
-**原有 AI 訂閱優先 · 同一個雲端 Session · 語音 · MCP**
+**通用 iOS MCP Tunnel Library｜優先整合 Yoga2｜既有 AI 訂閱優先**
 
-以 C++17 為核心、iPhone 為第一個目標平台的輕量 AI Agent 客戶端。
-讓已訂閱 ChatGPT、Claude、Gemini 或 Grok 的使用者，在 iPhone 使用麥克風與既有雲端 Agent 持續對話，透過 MCP 操作使用者指定的服務（例如 Yoga 3D City）。
+VoiceMCPAgent 不再是一個獨立語音 AI App 或本機 Agent，而是可嵌入 iOS App 的 Tunnel Client 函式庫。第一個整合對象為 [Yoga2](https://github.com/WangChengYeh/Yoga2)（JavaScript 為核心），之後其他具有 Local MCP Server 的 App 也可使用。
 
-**目前為開發中的 SDK，尚未完成可安裝的 iOS App，也尚未驗證任何一家可由本 App 自動接續同一個真實 Cloud Session。**
+使用者在 ChatGPT、Claude、Gemini、Grok 原廠 App 中登入自己的帳戶、使用自己的訂閱額度及原廠語音服務，透過原廠 MCP Connector 控制同一支手機上的 Local MCP Server。不需另外安裝本專案的 App，也不需 Mac／PC 在日常使用時常駐。
 
-## 1. 產品規格
+**目前進度：官方文件與 SDK 可行性研究；尚未完成 Go Library、XCFramework、JavaScript Bridge 或任何一家實體 iPhone 端到端驗證。** 既有 main 的 C++ Agent、iOS 語音及 CloudSession 信箱是舊方向的原型，不代表新架構已實作；後續移除不相關部件。本次只修改 VoiceMCPAgent 的 README，未變更 Yoga2 原始碼。
 
-| 項目 | 規格 |
-|---|---|
-| 語言 | C++17；iOS 平台整合使用 Objective-C++ |
-| 平台 | iOS 16+，未來可移植到 Android |
-| Agent | 優先使用各家既有雲端 Agent，而非在手機內執行 CLI 或 LLM |
-| Session | 每次選定原廠 Cloud Session 後持續對話，保留原廠上下文；不因每句語音而建立新 Session |
-| 登入 | 原廠官方授權流程／官方 App 登入；依方案及第三方整合權限判定 |
-| 計費 | 僅允許既有訂閱包含的用量；不使用另外計費的模型 API（包括 BYOK） |
-| 語音 | iPhone 麥克風、語音辨識 STT、語音合成 TTS；初期按住說話 |
-| MCP | iPhone 與雲端 Agent 可透過經授權的 MCP 工具交換文字及結果 |
-| 日常使用 | 不依賴 Mac、PC、常駐 CLI 或自行架設的模型推論服務 |
-| 部署 | 如需 MCP Relay，須有雲端 Agent 能連到的 HTTPS 端點；部署或網路費用可能另計 |
-
-## 2. 四家 AI 的研究結果
-
-研究日期：2026-12-27。下表區分原廠可用功能與本專案可整合能力；不將原廠 App 能繼續對話誤認為第三方 App 有 Session API。
-
-| AI | 原廠雲端 Agent／Session | 原訂閱額度 | 第三方 iPhone App 接續同一 Session | MCP 研究方向 |
-|---|---|---|---|---|
-| ChatGPT / Codex | 原廠雲端工作與聊天 | 符合資格的訂閱支援原廠服務；SIWC 開源預覽可使用方案額度 | 尚未找到公開的既有 Codex Cloud Session 接續及回覆串流介面；SIWC 可持續本機上下文，但不是既有持久 Cloud Session | 原廠自訂 MCP 整合待驗證；SIWC 可由 iPhone 執行本機 MCP 工具，不能當成雲端 MCP |
-| Claude | Claude Code on the web | 符合資格的方案可使用 Claude Code；Routine trigger 計入 Claude Code 額度 | 官方 App／Web／CLI 可接續；尚未發現可直接由自製 iOS App 接續及讀取同一 Session 的公開介面 | 優先實驗同一雲端 Session 呼叫遠端 MCP |
-| Gemini | Google Antigravity Remote Agents | 依符合資格的個人方案及限制 | 原廠支援雲端工作接續；尚未找到自製 iOS App 可直接使用個人訂閱的 Session API | 官方遠端 MCP，測試同一 Session 收發 |
-| Grok | Grok Bot 雲端電腦與 Bot 對話 | 符合資格的訂閱共享原廠用量 | 官方 App 可透過 deep link 開啟指定 Bot，需使用者送出；尚未找到第三方自動接續／串流回覆 API | 官方遠端 MCP，測試同一 Bot 內的對話交換 |
-
-### Claude Routine 不是持續語音對話 API
-
-- 官方 Routine API 每次觸發會建立新的 Session，而非向舊 Session 加入一句話。
-- 每個 Routine 每小時最多 30 次、每帳戶每小時最多 100 次。
-- 回傳 Session ID／網址，不直接串流 AI 回覆；觸發專用 token 不提供讀取／接續 Session 的能力。
-- 因此最多只把 Routine 當作使用者主動啟動新 Session 的候選方案，**不可每句話觸發一次**。
-- 官方 CLI 可使用 `claude -p "message" --cloud <session-id>` 接續指定雲端 Session，但該命令需要支援 CLI 的已登入環境，並不提供本 App 所需的回覆串流。
-
-### 其他限制
-
-- OpenAI SIWC（Sign in with ChatGPT）預覽：符合資格時使用既有方案額度；HTTP Responses 需由客戶端保留並重送歷史，WebSocket 的延續限同一連線，不能宣稱已接到原有持久 Cloud Session。預覽不支援 hosted MCP 或音訊。
-- Gemini Antigravity SDK 的開發者 API key／Cloud ADC 等授權不能當作 Gemini 個人訂閱整合。
-- Grok Bot deep link 只能開啟指定 Bot、預填文字（有限制）並由使用者送出，不能當成自動對話與回覆 API。Webhook 觸發也不是持續對話 API。
-- 各家額度、區域、方案權限及額外用量設定會改變；若無法確認僅消耗原有包含額度，停用該路徑。不啟用額外付費、API key 備援、私有端點或未授權的登入憑證。
-
-詳見[雲端 Session 研究與驗證計畫](docs/cloud-session-research.md)。
-
-## 3. 目標架構
+## 1. 正式架構
 
 ```text
- iPhone / VoiceMCPAgent
- ┌───────────────────────────────┐
- │ 麥克風 → STT → C++ Session 管理 │
- │ 喇叭   ← TTS ← 已對應的文字回覆 │
- │ 官方登入／Session 選擇／停止    │
- └──────────────┬────────────────┘
-                │ HTTPS / MCP（手機角色）
-                ▼
-       MCP Relay（不執行 AI 推論）
-       Session 綁定／Turn ID／信箱
-                ▲
-                │ HTTPS / MCP（Agent 角色）
- ┌──────────────┴────────────────┐
- │ 使用者既有的原廠 Cloud Session   │
- │ ChatGPT / Claude / Gemini / Grok │
- │               │                │
- │        使用者授權的 MCP 工具    │
- └────────────────────────────────┘
+同一支 iPhone
+┌──────────────────────────────────────┐
+│ ChatGPT / Claude / Gemini / Grok App  │
+│ 原廠語音、訂閱登入、Cloud Session      │
+└─────────────────┬────────────────────┘
+                  │ 原廠 AI 雲端 MCP Connector
+                  ▼
+        官方 Tunnel 或通用 HTTPS Tunnel
+                  ▲
+                  │ 手機端主動建立出站安全連線
+┌─────────────────┴────────────────────┐
+│ Yoga2（第一個整合對象）或其他 iOS App   │
+│ JavaScript → Native Bridge             │
+│ VoiceMCPAgent Go Library / XCFramework │
+│           ↕ Local MCP（localhost）     │
+│             App 內的 Local MCP Server  │
+└──────────────────────────────────────┘
 ```
 
-另保留原有 C++ 本機 Agent/MCP client 作為獨立的訂閱授權研究路徑；不得在 Cloud Session 不可用時自動切換。手機端及 Agent 端使用不同權限的 Relay 憑證，Session ID 不是憑證。
+原廠 MCP Connector 是 MCP Client；VoiceMCPAgent 是手機上的 Tunnel Client，而不是另一個 AI Agent。AI 雲端透過隧道送出 MCP tools/list、tools/call，手機函式庫轉送到現有 Local MCP Server，並回傳結果。原廠 Connector 通常無法直接存取 iPhone 的 localhost。
 
-### 同一 Session 的雙向通訊（實驗性設計）
+不需要另外架設模型推論服務、重新取得模型 API 金鑰、轉送每一句語音、建立 Routine、複製原廠對話或開啟另一個 Cloud Session。隧道只處理 MCP 通訊，不接管原廠語音與 Session。
 
-1. 使用者在官方介面登入並選擇既有 Cloud Session，授權該 Session 使用 Relay。
-2. 手機將辨識後的文字送到 `voice_submit`。
-3. 活躍的雲端 Agent 呼叫 `voice_receive`，取得一則文字及 Turn ID。
-4. Agent 在原 Session 中處理請求；必要時呼叫使用者授權的其他 MCP 工具。
-5. Agent 以 `voice_reply` 送回同一 Turn ID 的文字。
-6. 手機透過 `voice_poll` 取得回覆、TTS 播放並以 `voice_ack` 確認。
-7. 下一句語音仍綁定同一原廠 Session；使用者可隨時停止。
+## 2. 四家 AI 的 Tunnel Client 官方研究
 
-**重要：MCP 本身沒有通用的「從外部主動喚醒任意 Agent 並送入新對話」功能。** 上述方式依賴原廠活躍 Agent 主動呼叫 MCP。若 Session 已停止、工具逾時、Agent 不再主動呼叫或原廠禁止此用途，App 必須顯示需在原廠介面接續／重新授權；不能宣稱已實現全自動、永遠在線的語音對話，也不能自動開新 Session 或無限輪詢。
+研究日期：2026-12-27。下列是文件確認結果，**不是 iOS 實測成功清單**。
 
-Relay 目前只有 C++ 信箱核心與 MCP 工具 schema；尚無對外 HTTP Server、角色認證、部署或原廠整合。每個信箱只允許一個未完成的 Turn，等待最多 10 秒；關閉可解除等待。這是本專案設定，不表示原廠允許相同等待時間。
+| AI | 原廠／通用隧道 | 手機端整合可行性 | 既有個人訂閱限制 |
+|---|---|---|---|
+| ChatGPT | OpenAI Secure MCP Tunnel；官方開源 Go SDK | **最適合優先研究官方 SDK 嵌入**；無正式 iOS 發行版，需編譯、封裝、驗證。現有 HTTP MCP 需 Go transport／adapter | 需個人或組織 Platform 與 ChatGPT workspace 關聯、Tunnel 權限及可用 Connector；建立自訂 MCP 外掛僅 Web，iOS 中使用該外掛與語音仍待驗證。不能保證每種個人方案均支援 |
+| Claude | Claude Enterprise MCP Tunnel（cloudflared + Anthropic Gateway/Proxy）；一般自訂遠端 MCP Connector | 官方 Enterprise 部署為容器／企業網路，不能視為手機版 Library。一般使用者優先評估通用 HTTPS Tunnel | Claude Enterprise 官方私有隧道不是一般 Pro／Max 個人訂閱的既有功能；Claude Platform 研究預覽的模型 API 路徑不採用 |
+| Gemini | Gemini Apps 自訂 Connected Apps（MCP URL）；另有 Antigravity 的遠端 MCP | 尚未找到 Gemini 個人 App 官方可嵌入 iOS 的 Tunnel Client；通用 HTTPS Tunnel 是候選 | 官方 Gemini 自訂 App 文件目前限制美國、18 歲以上、個人帳戶、History 開啟及英文；需在 Web 新增，再於手機使用。台灣使用者目前不能宣稱可用。Antigravity 另行評估，不混同 Gemini App |
+| Grok | Grok 自訂 MCP Connector 官方教學建議 ngrok／Cloudflare Tunnel；Grok Bot 支援遠端 MCP | **ngrok Go SDK** 可作共用候選；需 iOS 實測。未發現原廠個人 iOS 嵌入型專用 Tunnel SDK。企業私網方案另有 Cloudflare／Tailscale | 符合方案及地區才可使用原廠 Connector。Grok Bot 與 Grok 主 App 的資格、工具與語音須分開確認；企業 Cloud Agent 私網功能不等於個人訂閱功能 |
 
-## 4. 語音及安全
+### ChatGPT：原廠 Go SDK 是重要突破
 
-- 初期使用 Apple Speech 辨識，優先本機辨識；若需網路辨識，必須經使用者允許。
-- 使用 AVSpeechSynthesizer 播放，未來可替換更高品質的本機 TTS。暫不使用另外收費的原廠 Realtime／Live／Voice API。
-- 麥克風必須經授權並由使用者啟動，取消時停止。
-- 登入憑證以 Keychain 保護（尚待完成），不同 Provider、帳戶及 MCP 角色隔離。
-- Relay 只保存必要的暫時文字；輸入及輸出視為不可信資料。不將帳密或 token 交給模型。
-- MCP 工具執行需符合使用者授權；危險或有外部副作用的操作應另行確認。
-- 不繞過原廠額度或安全限制，不借用他人 OAuth client ID，不讀取原廠 App 的 cookie／私有 token。
+- [openai/tunnel-client](https://github.com/openai/tunnel-client) 為 Apache-2.0 開源 Go 專案，官方提供可嵌入同一個 Go process 的 SDK，而不只是 CLI。
+- 官方 SDK 使用 tunnelclient.New(Config, mcp.Transport)；官方範例以 MCP Go SDK 的 NewInMemoryTransports 連接 Go MCP Server。對 Yoga2 現有 HTTP Local MCP，需驗證轉接器或相容 transport，不能直接假定已有 iOS HTTP bridge。
+- Secure MCP Tunnel 由手機端向 OpenAI 發出 HTTPS 輪詢，無需公開手機入站連接埠。官方目前發行桌面／伺服器平台，尚無正式 iOS 版本。
+- 官方隧道需有效 Tunnel ID 與受限的 runtime API key（Tunnels Read + Use）、組織／workspace 關聯；建立者需管理權限。這是隧道授權，**不是模型推論 API key 的使用方式**。不得要求使用者把模型金鑰交給 Library，不透過 Responses API 呼叫模型；若帳戶／權限或成本不符要求就停用。
+- Secure MCP Tunnel 用於私有連線／測試，不支援公開外掛提交與分發；公開外掛需要穩定公開 HTTPS MCP endpoint。先驗證 Yoga2 私有整合，不宣稱可公開發佈給所有 ChatGPT 使用者。
 
-## 5. 開發進度
+### Claude：企業官方 Tunnel 與一般訂閱不同
 
-| 元件 | 狀態 |
-|---|---|
-| C++ Agent / MCP Client | 已有歷史、有限工具呼叫迴圈、確認機制、MCP 初始化、工具列表與呼叫 |
-| C++ CloudSession | 已有固定 Session ID、單一 Turn、雙向信箱、逾時／關閉、角色分離工具 schema 與單元測試 |
-| MCP Relay Server | 尚未實作 HTTPS／MCP wire dispatch、身分驗證、部署 |
-| iOS 麥克風／STT／TTS | 初版 Objective-C++，尚未在 iPhone 編譯及實測 |
-| iOS MCP HTTPS | 初版有限 JSON／SSE POST；長連線、重連、MCP OAuth 待做 |
-| ChatGPT 訂閱授權 | OAuth URL、callback 驗證、PKCE 交換表單與 scope 檢查已有核心；瀏覽器、token HTTP、OIDC 完整驗證、Keychain、真實推論待做 |
-| SSE | 已有增量文字事件解析器；尚未接上原廠模型及 iOS 串流 |
-| 四家 Cloud Session adapter | 官方文件研究完成初版；未完成任何一家端到端對接 |
-| iOS 成品 App | 尚未完成 |
+- [Claude Enterprise MCP tunnels](https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/claude-enterprise/overview) 需 Enterprise 及原廠開通；由 cloudflared、Anthropic 路由／TLS 元件組合，並不是一個現成 iOS Library。
+- [Claude Platform MCP tunnels](https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/claude-platform/overview) 屬另一路研究預覽，面向 Messages API、Managed Agents；不作個人訂閱方案的替代。
+- [Claude 自訂遠端 MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) 由 Anthropic 雲端連線，適合經受控 HTTPS Tunnel 到手機 Local MCP，需完成 OAuth／原廠 Connector 設定。
 
-## 6. 驗收標準與下一步
+### Gemini：Connected Apps 的區域限制優先於移植
 
-每家必須獨立驗證，不能用一家的成功代替另外三家：
+- [Gemini 自訂 Connected Apps](https://support.google.com/gemini/answer/17209137) 支援標準 MCP URL，但目前仍有美國、英文等限制，不承諾台灣個人方案能接入。
+- [Antigravity MCP](https://antigravity.google/docs/mcp/) 支援遠端 Streamable HTTP MCP；這是另一個原廠使用介面。先確認符合使用者現有訂閱，再測手機端語音及 Connector，不能用另外付費的 SDK API 代替。
 
-- 在實體 iPhone 以符合資格的原訂閱登入；確認不產生額外模型 API 費。
-- 選擇或啟動一次原廠 Cloud Session；至少連續三句語音皆使用同一個原廠 Session ID，且確認上下文保留。
-- Agent 呼叫 MCP 工具接收文字，執行使用者授權的外部工具，回傳結果並由手機播放。
-- 測試閒置後接續、取消、逾時、斷線及額度耗盡；不自動重觸發 Routine 或建立新 Session。
-- 沒有官方可行方案就明示不支援，不聲稱完成。
-- 下一步：實作具分離憑證的 MCP Relay wire server，逐家透過其官方雲端介面測試。完成後再做 iOS Session UI 與完整語音流程。
+### Grok：原廠明確建議通用 Tunnel
 
-## 7. 建置
+- [Grok Custom MCP server tunneling](https://docs.grok.com/grok/connectors/custom-mcp-tunneling) 明確說明 Grok 不直接連 localhost／私有 IP，建議 ngrok 或 Cloudflare Tunnel 將本機 MCP 透過 HTTPS 暴露給受權 Connector。
+- [Grok Bot MCP](https://docs.grok.com/grok-bot/mcp) 支援 Streamable HTTP 等傳輸與 OAuth／靜態 Bearer Header；Bot 個人方案及語音模式是否能使用該外掛，需獨立驗證。
+- [Grok Bot 私有網路](https://docs.grok.com/grok-bot/private-networks) 與 [Cloud Agent 私網隧道](https://docs.grok.com/build/agents-window/cloud-agent/private-connectivity) 是不同產品／部署情境，不當成個人 Grok iPhone App 的原生 Tunnel Client。
 
-可攜式 C++ 測試：
+## 3. 語言與 SDK 決策：JavaScript API + Go Tunnel Core
 
-```sh
-make test
+Yoga2 是 JavaScript 核心（其 package.json 為 ES module，使用 Three.js 等 JS 套件）。**Yoga2 不需要更改程式語言**，也不要求在手機安裝 Node.js。
+
+| 層級 | 選擇 | 理由 |
+|---|---|---|
+| Yoga2／使用者介面 | JavaScript 或 TypeScript | 延續 Yoga2 的既有工作流程，提供簡單 Promise 式 start/stop/status API |
+| Tunnel Core | Go | OpenAI 官方 tunnel-client Go SDK；同一語言可使用 ngrok-go，降低自行重寫協定的成本 |
+| iOS Library 發佈 | gomobile bind → XCFramework | 將 Go 以原生 Library 編譯進宿主 App；需 Xcode 開發環境，但終端使用者不需 Mac |
+| iOS Native Bridge | Swift 或 Objective-C | 接至 Yoga2 實際的原生 JS bridge；不預設 Yoga2 使用哪一套容器或 framework |
+| JavaScript-only 替代 | 暫不採用，保留 PoC 選項 | OpenAI 公開 HTTP wire protocol，可研究用 JS 實作；但需處理安全憑證、WebView 網路限制、請求輪詢、取消／並行、重連與 iOS 生命週期，不能宣稱官方已有 WebView SDK |
+
+底層是否有 JavaScript API？
+
+- OpenAI [wire protocol](https://github.com/openai/tunnel-client/blob/master/docs/protocol.md) 是公開 HTTP 協定，技術上不是非 Go 不可；但查到的官方嵌入式 SDK 是 Go，尚未找到官方 iOS WebView JavaScript Tunnel SDK。
+- [ngrok JavaScript SDK](https://ngrok.com/docs/getting-started/javascript) 是 Node.js 套件（有原生二進位依賴），不是能直接匯入一般 WKWebView 的純 JS 客戶端。ngrok 的管理 API 也不等於可建立本機資料通道的 agent。
+- [ngrok-go](https://github.com/ngrok/ngrok-go) 是 MIT 開源嵌入式 Go Library；[cloudflared](https://github.com/cloudflare/cloudflared) 是 Apache-2.0 開源 Go CLI，但不存在已確認可直接嵌入 iOS 的官方 SDK。優先驗證 ngrok-go 共用路徑，不硬移植雲端 daemon。
+- [gomobile bind](https://pkg.go.dev/golang.org/x/mobile/cmd/gomobile) 支援生成 iOS XCFramework；但這只證明工具鏈有此能力，不表示上述 SDK 已成功在 iOS 編譯或可背景常駐。需檢查依賴、iOS build tags、SDK 版本、license notices 及實機。
+
+### Yoga2 JavaScript 呼叫介面（規格草案，尚未實作）
+
+```js
+// host 端授權、選定 provider 和 Local MCP 後才啟動。
+const result = await VoiceMCPAgent.start({
+  provider: 'openai',
+  localMcpUrl: 'http://127.0.0.1:47200/mcp', // 示意：使用宿主既有設定
+  credentialProfile: 'user-selected-profile'
+});
+const status = await VoiceMCPAgent.status();
+await VoiceMCPAgent.stop();
 ```
 
-開發期間在 macOS / Xcode 編譯 iOS 靜態函式庫（終端使用者日常操作不需 Mac）：
+介面預定提供狀態事件、錯誤及可公開的 connector URL／tunnel ID。憑證存在原生 Keychain 或受保護的宿主儲存，不把明文 token 傳入網頁 JS、模型輸入或工具結果。實際 Yoga2 bridge 和 MCP URL 在整合前確認。
 
-```sh
-cmake -S . -B build/ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS \
-  -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
-  -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DBUILD_TESTING=OFF
-cmake --build build/ios --config Release
-```
+### 兩個 Tunnel Adapter
 
-目前僅有主機端 C++ 單元測試，不代表 iOS 或原廠服務已通過驗證。參見 [iOS 整合](ios/Integration.md)。
+1. OpenAI adapter：使用官方 Go SDK，依公開協定與權限連線，Local MCP 仍由宿主執行。
+2. Generic HTTPS adapter：使用 ngrok-go 將唯一授權的 Local MCP endpoint 透過受控 HTTPS 通道公開，供符合資格的 Claude／Gemini／Grok（以及可用的 OpenAI 公開 Connector）使用。不得將手機上其他服務或通用 HTTP proxy 暴露出去。隧道帳戶、配額、網域費／流量費可能另計，須使用者明確選擇。
 
-## 8. 官方文件
+通用 adapter 本質是第三方網路通道，不是各家 AI 的原生隧道；只能依各家 Connector 的認證規範建立連線。若不需額外中繼且現有安全 Tunnel 已可存取 Local MCP，可直接註冊該 endpoint，無須多做一層伺服器。
 
-- [OpenAI：Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)、[預覽限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
-- [Anthropic：Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web)、[Routine API](https://platform.claude.com/docs/en/api/claude-code/routines-fire)
-- [Google：Antigravity Remote Agents](https://antigravity.google/docs/remote-agents/)、[MCP](https://antigravity.google/docs/build-mcp-servers/)、[SDK 授權](https://antigravity.google/docs/sdk/authentication/)
-- [xAI：Grok Bot deep links](https://docs.grok.com/grok-bot/deep-links)
-- [MCP 規範](https://modelcontextprotocol.io/specification/2025-11-25)
-- [Apple Speech](https://developer.apple.com/documentation/speech)
+## 4. iOS 生命週期：最大技術風險
+
+Go Library 在宿主中執行，**無法繞過 iOS App 的背景暫停機制**：當使用者切到原廠 AI App 時，Yoga2 可能被暫停，以致 Tunnel 與 Local MCP 都不再回應。一般背景完成任務時間有限，不是長期 daemon；禁止濫用背景音訊、VoIP、定位等模式維持程序。
+
+優先測試反向操作：原廠 App 開啟合法支援的背景語音，再切到 Yoga2 前景，讓本機 MCP 與 Tunnel 持續運行。ChatGPT 有 Background conversations，Gemini Live 有背景聊天，但能否在該語音模式中同時使用自訂 MCP Connector、Claude／Grok 是否支援相同場景，**必須逐家實機測試**。若不可行，明確標示不支援，不宣稱四家皆可持續語音控制。
+
+參考：[Apple 背景執行](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)、[App Store Review Guidelines 2.5.4](https://developer.apple.com/app-store/review/guidelines/)、[ChatGPT Voice](https://help.openai.com/en/articles/20001274-chatgpt-voice)、[Gemini Live iOS](https://support.google.com/gemini/answer/15274899?co=GENIE.Platform%3DiOS)、[Claude Voice](https://support.claude.com/en/articles/11101966-use-voice-mode)、[Grok Bot Mobile](https://docs.grok.com/grok-bot/mobile)。
+
+## 5. 安全與額度
+
+- 只使用使用者原廠 App 已授權／已包含的 AI 訂閱能力；不呼叫另行付費的模型、Realtime、Live 或 Voice API，不提供 BYOK 推論備援。不使用其他使用者的憑證、私有 API 或未授權 OAuth client。
+- Tunnel 本身的受限授權與 AI 推論計費不同；不承諾所有方案免費或無額外網路成本。若需購買付費 AI 用量或方案不符，停用。
+- 使用者選擇單一／明確允許的 Local MCP 服務，工具最小權限，具副作用的操作由宿主與原廠確認；不得僅因 Tunnel 已認證而無條件公開資料或允許任意工具執行。
+- HTTPS/TLS：使用正常驗證的 HTTPS，禁止繞過憑證驗證。憑證以 Keychain／受保護儲存隔離，提供撤銷、停止、逾時及重新連線；日誌不記錄 token、個人內容。
+- 不宣稱 MCP Session ID 等於 AI 對話 Session ID。AI 對話由原廠保管；只驗證在同一原廠對話內連續語音操作本機 MCP，不重啟 Agent。
+
+## 6. 下一步與驗收
+
+1. 以 OpenAI 官方 Go SDK 建立最小 Tunnel adapter，連到測試 Local MCP；測試初始化、工具列表、一個唯讀工具、取消與逾時。
+2. 在 macOS/Xcode 執行 gomobile bind 生成 iOS XCFramework，驗證 arm64 device 與 simulator；記錄 framework 大小、常駐記憶體及耗電。現階段沒有可信大小數據。
+3. 優先與 Yoga2 整合其 JavaScript → 原生 bridge；不改它的 JS 核心、不新增獨立操作 App。取得 Yoga2 原生容器的整合資訊後才修改該 repository。
+4. 選擇符合資格的 ChatGPT 帳戶，建立私有 Connector，驗證 iPhone 上原廠對話 → Tunnel → Yoga2 Local MCP → 結果回傳。測試背景語音且 Yoga2 前景，以及反過來的暫停／恢復。
+5. 實作及驗證 ngrok-go adapter，依 Claude、Gemini、Grok 的原廠資格與 Connector 設定逐家測試。若沒有官方個人方案可行路徑或區域限制，記錄阻擋原因，不以付費 API 假裝成功。
+6. 每家至少三次同一原廠 Cloud Session 的語音 MCP 工具操作，確認使用原訂閱額度、沒有另外模型 API 帳單、沒有 Mac／PC 常駐、MCP 仍在 iPhone。記錄連線／語音／計費三項各自結果。
+
+現階段沒有任何一家完成上述驗收。本 README 是新的產品與技術決策，不代表現有舊原型已被 Go SDK 取代。
