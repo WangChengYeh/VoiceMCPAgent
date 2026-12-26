@@ -6,7 +6,7 @@ VoiceMCPAgent 不再是一個獨立語音 AI App 或本機 Agent，而是可嵌�
 
 使用者在 ChatGPT、Claude、Gemini、Grok 原廠 App 中登入自己的帳戶、使用自己的訂閱額度及原廠語音服務，透過原廠 MCP Connector 控制同一支手機上的 Local MCP Server。不需另外安裝本專案的 App，也不需 Mac／PC 在日常使用時常駐。
 
-**目前進度：官方文件與 SDK 可行性研究；尚未完成 Go Library、XCFramework、JavaScript Bridge 或任何一家實體 iPhone 端到端驗證。** 既有 main 的 C++ Agent、iOS 語音及 CloudSession 信箱是舊方向的原型，不代表新架構已實作；後續移除不相關部件。本次只修改 VoiceMCPAgent 的 README，未變更 Yoga2 原始碼。
+**目前進度：官方文件與 SDK 可行性研究；尚未完成 Go Library、XCFramework、JavaScript Bridge 或任何一家實體 iPhone 端到端驗證。** 舊方向的 C++ Agent、iOS 語音與 CloudSession 信箱已從現行程式樹移除，歷史 commit 保留。尚未變更 Yoga2 原始碼。
 
 ## 1. 正式架構
 
@@ -136,4 +136,4 @@ Go Library 在宿主中執行，**無法繞過 iOS App 的背景暫停機制**�
 5. 實作及驗證 ngrok-go adapter，依 Claude、Gemini、Grok 的原廠資格與 Connector 設定逐家測試。若沒有官方個人方案可行路徑或區域限制，記錄阻擋原因，不以付費 API 假裝成功。
 6. 每家至少三次同一原廠 Cloud Session 的語音 MCP 工具操作，確認使用原訂閱額度、沒有另外模型 API 帳單、沒有 Mac／PC 常駐、MCP 仍在 iPhone。記錄連線／語音／計費三項各自結果。
 
-現階段沒有任何一家完成上述驗收。本 README 是新的產品與技術決策，不代表現有舊原型已被 Go SDK 取代。
+現階段沒有任何一家完成上述驗收。本 README 是新的產品與技術決策，目前尚未加入 Go SDK 實作。

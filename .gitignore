@@ -1,7 +1,10 @@
 build/
+dist/
+*.xcframework/
 .DS_Store
-DerivedData/
+.env
+.env.*
+*.token
 *.xcuserstate
 xcuserdata/
-.env
-*.token
+node_modules/
