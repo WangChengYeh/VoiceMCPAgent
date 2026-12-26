@@ -1,12 +1,12 @@
 # VoiceMCPAgent
 
-**通用 iOS MCP Tunnel Library｜優先整合 Yoga2｜既有 AI 訂閱優先**
+**跨平台 MCP Tunnel Client Library｜Yoga2 優先｜既有 AI 訂閱優先**
 
-VoiceMCPAgent 不再是一個獨立語音 AI App 或本機 Agent，而是可嵌入 iOS App 的 Tunnel Client 函式庫。第一個整合對象為 [Yoga2](https://github.com/WangChengYeh/Yoga2)（JavaScript 為核心），之後其他具有 Local MCP Server 的 App 也可使用。
+VoiceMCPAgent 不再是一個獨立語音 AI App 或本機 Agent，而是可嵌入 iOS、Android、Windows、macOS App 的 Tunnel Client 函式庫（依序開發，iOS 優先）。第一個整合對象為 [Yoga2](https://github.com/WangChengYeh/Yoga2)（JavaScript 為核心），之後其他具有 Local MCP Server 的 App 也可使用。
 
 使用者在 ChatGPT、Claude、Gemini、Grok 原廠 App 中登入自己的帳戶、使用自己的訂閱額度及原廠語音服務，透過原廠 MCP Connector 控制同一支手機上的 Local MCP Server。不需另外安裝本專案的 App，也不需 Mac／PC 在日常使用時常駐。
 
-**目前進度：官方文件與 SDK 可行性研究；尚未完成 Go Library、XCFramework、JavaScript Bridge 或任何一家實體 iPhone 端到端驗證。** 舊方向的 C++ Agent、iOS 語音與 CloudSession 信箱已從現行程式樹移除，歷史 commit 保留。尚未變更 Yoga2 原始碼。
+**目前進度：OpenAI Go Adapter、Local MCP 工具轉送及 JavaScript／iOS 原生 Bridge 初版；Go 本機模擬測試已通過，尚未完成 XCFramework 實際建置或任何一家實體 iPhone 端到端驗證。Android／Windows／macOS 尚在規格階段。** 舊方向的 C++ Agent、iOS 語音與 CloudSession 信箱已從現行程式樹移除，歷史 commit 保留。尚未變更 Yoga2 原始碼。
 
 ## 1. 正式架構
 
@@ -89,29 +89,56 @@ Yoga2 是 JavaScript 核心（其 package.json 為 ES module，使用 Three.js �
 - [ngrok-go](https://github.com/ngrok/ngrok-go) 是 MIT 開源嵌入式 Go Library；[cloudflared](https://github.com/cloudflare/cloudflared) 是 Apache-2.0 開源 Go CLI，但不存在已確認可直接嵌入 iOS 的官方 SDK。優先驗證 ngrok-go 共用路徑，不硬移植雲端 daemon。
 - [gomobile bind](https://pkg.go.dev/golang.org/x/mobile/cmd/gomobile) 支援生成 iOS XCFramework；但這只證明工具鏈有此能力，不表示上述 SDK 已成功在 iOS 編譯或可背景常駐。需檢查依賴、iOS build tags、SDK 版本、license notices 及實機。
 
-### Yoga2 JavaScript 呼叫介面（規格草案，尚未實作）
+### Yoga2 JavaScript 呼叫介面（初版）
 
 ```js
 // host 端授權、選定 provider 和 Local MCP 後才啟動。
-const result = await VoiceMCPAgent.start({
-  provider: 'openai',
-  localMcpUrl: 'http://127.0.0.1:47200/mcp', // 示意：使用宿主既有設定
-  credentialProfile: 'user-selected-profile'
-});
+const result = await VoiceMCPAgent.start('user-selected-profile');
 const status = await VoiceMCPAgent.status();
 await VoiceMCPAgent.stop();
 ```
 
-介面預定提供狀態事件、錯誤及可公開的 connector URL／tunnel ID。憑證存在原生 Keychain 或受保護的宿主儲存，不把明文 token 傳入網頁 JS、模型輸入或工具結果。實際 Yoga2 bridge 和 MCP URL 在整合前確認。
+初版提供 Promise 式 start／status／stop，以及可注入的 transport（createVoiceMCPAgent）；其他平台沿用相同訊息格式。start 只是接受啟動請求；ready 表示首次 Tunnel poll 成功，不代表即時健康狀態。事件及可公開 connector URL 待實作。憑證存在原生 Keychain 或受保護的宿主儲存，不把明文 token 傳入網頁 JS、模型輸入或工具結果。實際 Yoga2 bridge 和 MCP URL 在整合前確認。
 
-### 兩個 Tunnel Adapter
+### Tunnel Adapter
 
-1. OpenAI adapter：使用官方 Go SDK，依公開協定與權限連線，Local MCP 仍由宿主執行。
-2. Generic HTTPS adapter：使用 ngrok-go 將唯一授權的 Local MCP endpoint 透過受控 HTTPS 通道公開，供符合資格的 Claude／Gemini／Grok（以及可用的 OpenAI 公開 Connector）使用。不得將手機上其他服務或通用 HTTP proxy 暴露出去。隧道帳戶、配額、網域費／流量費可能另計，須使用者明確選擇。
+1. OpenAI adapter（初版）：使用官方 Go SDK，依公開協定與權限連線，Local MCP 仍由宿主執行。
+2. Generic HTTPS adapter（待實作）：使用 ngrok-go 將唯一授權的 Local MCP endpoint 透過受控 HTTPS 通道公開，供符合資格的 Claude／Gemini／Grok（以及可用的 OpenAI 公開 Connector）使用。不得將手機上其他服務或通用 HTTP proxy 暴露出去。隧道帳戶、配額、網域費／流量費可能另計，須使用者明確選擇。
+
+3. Cloudflare Tunnel adapter（備選，待研究）：先確認受支援的嵌入能力及授權方式，不把 CLI 常駐等同於手機 SDK。
 
 通用 adapter 本質是第三方網路通道，不是各家 AI 的原生隧道；只能依各家 Connector 的認證規範建立連線。若不需額外中繼且現有安全 Tunnel 已可存取 Local MCP，可直接註冊該 endpoint，無須多做一層伺服器。
 
-## 4. iOS 生命週期：最大技術風險
+## 4. 跨平台 SDK：Yoga2 共用介面
+
+**同一個 Go Core、同一套 JavaScript API、各平台薄原生 Bridge。** 不為四個 OS 各寫一套 Tunnel Client，也不要求 Yoga2 的 JavaScript 核心改用其他語言。Tunnel provider 與平台是兩個獨立維度。
+
+```text
+Yoga2 / 其他宿主的 JavaScript （同一套 API）
+   ↓ start(profile) / status() / stop()
+Platform Bridge（宿主提供 transport）
+   ├─ iOS      → Objective-C / Swift → XCFramework
+   ├─ Android  → Kotlin / Java       → AAR + JNI
+   ├─ Windows  → 宿主原生 bridge     → Go DLL（C ABI）
+   └─ macOS    → Objective-C / Swift → XCFramework 或 dylib
+   ↓
+共用 Go Tunnel Core → OpenAI / ngrok / Cloudflare Adapter
+   ↕
+宿主既有 Local MCP Server（loopback）
+```
+
+| 平台 | 預定交付 | JavaScript 對接 | 狀態 |
+|---|---|---|---|
+| iOS | XCFramework（arm64 device、simulator） | WebKit message handler 或宿主原生 bridge | 優先；原生 bridge 初版，未完成 Xcode 建置／實機 |
+| Android | AAR（gomobile bind、JNI，優先 arm64，另驗證 x86_64 emulator） | 宿主的 JS-to-Kotlin/Java bridge | 規劃 |
+| Windows | DLL + C header（Go c-shared；先 x64，再 ARM64） | 宿主的 JS-to-native bridge | 規劃 |
+| macOS | XCFramework 或 dylib（arm64 / x86_64） | WebKit 或宿主原生 bridge | 規劃 |
+
+不假設 Yoga2 桌面與手機採用同一容器或同一套 bridge。先驗證各 OS 的 Yoga2 實際 host，再提供對應整合層。Go 核心不依賴 WebKit、Android 或 Windows UI；不把平台專屬 API 放入 MCP 轉送邏輯。各平台憑證分別交由宿主管理（如 Keychain、Android Keystore、Windows Credential Manager），JS 只能使用授權的 profile ID；不提供明文密鑰給 JS。
+
+Android 背景執行須符合系統 foreground service 與使用者可見的限制；Windows / macOS 僅在宿主程序仍執行時維持連線，睡眠、登出及網路切換仍須測試。跨平台不等於已驗證可長期背景運行。
+
+## 5. iOS 生命週期：最大技術風險
 
 Go Library 在宿主中執行，**無法繞過 iOS App 的背景暫停機制**：當使用者切到原廠 AI App 時，Yoga2 可能被暫停，以致 Tunnel 與 Local MCP 都不再回應。一般背景完成任務時間有限，不是長期 daemon；禁止濫用背景音訊、VoIP、定位等模式維持程序。
 
@@ -119,7 +146,7 @@ Go Library 在宿主中執行，**無法繞過 iOS App 的背景暫停機制**�
 
 參考：[Apple 背景執行](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)、[App Store Review Guidelines 2.5.4](https://developer.apple.com/app-store/review/guidelines/)、[ChatGPT Voice](https://help.openai.com/en/articles/20001274-chatgpt-voice)、[Gemini Live iOS](https://support.google.com/gemini/answer/15274899?co=GENIE.Platform%3DiOS)、[Claude Voice](https://support.claude.com/en/articles/11101966-use-voice-mode)、[Grok Bot Mobile](https://docs.grok.com/grok-bot/mobile)。
 
-## 5. 安全與額度
+## 6. 安全與額度
 
 - 只使用使用者原廠 App 已授權／已包含的 AI 訂閱能力；不呼叫另行付費的模型、Realtime、Live 或 Voice API，不提供 BYOK 推論備援。不使用其他使用者的憑證、私有 API 或未授權 OAuth client。
 - Tunnel 本身的受限授權與 AI 推論計費不同；不承諾所有方案免費或無額外網路成本。若需購買付費 AI 用量或方案不符，停用。
@@ -127,7 +154,7 @@ Go Library 在宿主中執行，**無法繞過 iOS App 的背景暫停機制**�
 - HTTPS/TLS：使用正常驗證的 HTTPS，禁止繞過憑證驗證。憑證以 Keychain／受保護儲存隔離，提供撤銷、停止、逾時及重新連線；日誌不記錄 token、個人內容。
 - 不宣稱 MCP Session ID 等於 AI 對話 Session ID。AI 對話由原廠保管；只驗證在同一原廠對話內連續語音操作本機 MCP，不重啟 Agent。
 
-## 6. 下一步與驗收
+## 7. 下一步與驗收
 
 1. 以 OpenAI 官方 Go SDK 建立最小 Tunnel adapter，連到測試 Local MCP；測試初始化、工具列表、一個唯讀工具、取消與逾時。
 2. 在 macOS/Xcode 執行 gomobile bind 生成 iOS XCFramework，驗證 arm64 device 與 simulator；記錄 framework 大小、常駐記憶體及耗電。現階段沒有可信大小數據。
@@ -136,4 +163,21 @@ Go Library 在宿主中執行，**無法繞過 iOS App 的背景暫停機制**�
 5. 實作及驗證 ngrok-go adapter，依 Claude、Gemini、Grok 的原廠資格與 Connector 設定逐家測試。若沒有官方個人方案可行路徑或區域限制，記錄阻擋原因，不以付費 API 假裝成功。
 6. 每家至少三次同一原廠 Cloud Session 的語音 MCP 工具操作，確認使用原訂閱額度、沒有另外模型 API 帳單、沒有 Mac／PC 常駐、MCP 仍在 iPhone。記錄連線／語音／計費三項各自結果。
 
-現階段沒有任何一家完成上述驗收。本 README 是新的產品與技術決策，目前尚未加入 Go SDK 實作。
+7. iOS 介面穩定後，以相同 JavaScript API 擴充 Android AAR、Windows DLL、macOS Library；各平台先通過本地 MCP 測試，再驗證與 Yoga2 原生容器整合及實際 Connector。
+
+### 初版原始碼與建置
+
+- `mobile/`：平台無關的 Go Client 與 OpenAI adapter（package 名稱為 gomobile 綁定用途；不是 iOS 專屬）。
+- `javascript/voice-mcp.mjs`：共用 Promise API；預設 transport 為 WebKit，可由宿主注入其他平台 transport。
+- `native/VMATunnelBridge.h/.m`：iOS WebKit bridge 初版；宿主提供使用者授權、可信 origin 檢查、profile resolver。
+- `scripts/build-ios.sh`：macOS/Xcode 產生 iOS XCFramework。
+- `.github/workflows/ios.yml`：Go／JS 測試與 macOS/Xcode 建置流程。
+
+```sh
+go test -race ./mobile
+node --test javascript/voice-mcp.test.mjs
+# macOS + Xcode；Go 1.27.5
+bash scripts/build-ios.sh
+```
+
+本機模擬驗證包含生命週期、loopback 與工具 allowlist 限制、Local MCP 認證、三次同一 MCP 連線工具呼叫，以及官方 SDK 初始化；沒有使用真實帳戶或付費模型 API。Linux 開發環境不能驗證 Xcode 編譯；CI 產物及 iPhone 實機結果須另行確認。現階段沒有任何一家完成上述雲端語音／原訂閱額度端到端驗收。
